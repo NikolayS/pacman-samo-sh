@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pac-Man</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+        }
+        #gameContainer {
+            text-align: center;
+        }
+        canvas {
+            border: 4px solid #2121de;
+            background: #000;
+        }
+        #score {
+            color: #fff;
+            font-size: 20px;
+            margin-bottom: 10px;
+        }
+        #controls {
+            color: #fff;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="score">SCORE: 0</div>
+        <canvas id="gameCanvas" width="380" height="420"></canvas>
+        <div id="controls">Use ARROW KEYS to move</div>
+    </div>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score');
+        
+        const TILE_SIZE = 20;
+        const COLS = 19;
+        const ROWS = 21;
+        
+        let score = 0;
+        let gameRunning = true;
+        
+        // Maze layout: 0=wall, 1=dot, 2=empty, 3=power-pellet
+        const maze = [
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,0],
+            [0,1,0,0,1,0,0,0,1,0,1,0,0,0,1,0,0,1,0],
+            [0,1,0,0,1,0,0,0,1,0,1,0,0,0,1,0,0,1,0],
+            [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],
+            [0,1,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,1,0],
+            [0,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0],
+            [0,0,0,0,1,0,0,0,1,0,1,0,0,0,1,0,0,0,0],
+            [2,2,2,0,1,0,1,1,1,1,1,1,1,0,1,0,2,2,2],
+            [0,0,0,0,1,0,1,0,0,3,0,0,1,0,1,0,0,0,0],
+            [1,1,1,1,1,1,1,0,3,3,3,0,1,1,1,1,1,1,1],
+            [0,0,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0],
+            [2,2,2,0,1,0,1,1,1,1,1,1,1,0,1,0,2,2,2],
+            [0,0,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0],
+            [0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,0],
+            [0,1,0,0,1,0,0,0,1,0,1,0,0,0,1,0,0,1,0],
+            [0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,0,1,1,0],
+            [0,0,1,0,1,0,1,0,0,0,0,0,1,0,1,0,1,0,0],
+            [0,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0],
+            [0,1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,1,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        ];
+        
+        let pacman = {
+            x: 9,
+            y: 15,
+            dir: {x: 0, y: 0},
+            nextDir: {x: 0, y: 0},
+            mouth: 0,
+            mouthSpeed: 0.15
+        };
+        
+        let ghosts = [
+            {x: 9, y: 9, color: '#ff0000', dir: {x: 0, y: -1}, name: 'blinky'},
+            {x: 8, y: 9, color: '#ffb8ff', dir: {x: 0, y: -1}, name: 'pinky'},
+            {x: 10, y: 9, color: '#00ffff', dir: {x: 0, y: -1}, name: 'inky'},
+            {x: 9, y: 10, color: '#ffb852', dir: {x: 0, y: -1}, name: 'clyde'}
+        ];
+        
+        document.addEventListener('keydown', (e) => {
+            switch(e.key) {
+                case 'ArrowUp': pacman.nextDir = {x: 0, y: -1}; break;
+                case 'ArrowDown': pacman.nextDir = {x: 0, y: 1}; break;
+                case 'ArrowLeft': pacman.nextDir = {x: -1, y: 0}; break;
+                case 'ArrowRight': pacman.nextDir = {x: 1, y: 0}; break;
+            }
+        });
+        
+        function canMove(x, y) {
+            if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return false;
+            return maze[y][x] !== 0;
+        }
+        
+        function update() {
+            if (!gameRunning) return;
+            
+            // Update pacman mouth animation
+            pacman.mouth += pacman.mouthSpeed;
+            if (pacman.mouth > 1 || pacman.mouth < 0) pacman.mouthSpeed *= -1;
+            
+            // Try to turn
+            if (pacman.nextDir.x !== 0 || pacman.nextDir.y !== 0) {
+                let nextX = pacman.x + pacman.nextDir.x;
+                let nextY = pacman.y + pacman.nextDir.y;
+                if (canMove(nextX, nextY)) {
+                    pacman.dir = pacman.nextDir;
+                    pacman.nextDir = {x: 0, y: 0};
+                }
+            }
+            
+            // Move pacman
+            let newX = pacman.x + pacman.dir.x;
+            let newY = pacman.y + pacman.dir.y;
+            if (canMove(newX, newY)) {
+                pacman.x = newX;
+                pacman.y = newY;
+            }
+            
+            // Eat dots
+            if (maze[pacman.y][pacman.x] === 1) {
+                maze[pacman.y][pacman.x] = 2;
+                score += 10;
+                scoreDisplay.textContent = 'SCORE: ' + score;
+            }
+            if (maze[pacman.y][pacman.x] === 3) {
+                maze[pacman.y][pacman.x] = 2;
+                score += 50;
+                scoreDisplay.textContent = 'SCORE: ' + score;
+            }
+            
+            // Move ghosts (simple AI)
+            ghosts.forEach(ghost => {
+                let dirs = [
+                    {x: 0, y: -1}, {x: 0, y: 1},
+                    {x: -1, y: 0}, {x: 1, y: 0}
+                ];
+                let validDirs = dirs.filter(d => canMove(ghost.x + d.x, ghost.y + d.y));
+                if (validDirs.length > 0) {
+                    // Simple random movement
+                    if (Math.random() < 0.3 || !canMove(ghost.x + ghost.dir.x, ghost.y + ghost.dir.y)) {
+                        ghost.dir = validDirs[Math.floor(Math.random() * validDirs.length)];
+                    }
+                    ghost.x += ghost.dir.x;
+                    ghost.y += ghost.dir.y;
+                }
+            });
+            
+            // Check collision with ghosts
+            ghosts.forEach(ghost => {
+                if (ghost.x === pacman.x && ghost.y === pacman.y) {
+                    gameOver();
+                }
+            });
+        }
+        
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw maze
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    let tile = maze[y][x];
+                    let px = x * TILE_SIZE;
+                    let py = y * TILE_SIZE;
+                    
+                    if (tile === 0) {
+                        ctx.fillStyle = '#2121de';
+                        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+                    } else if (tile === 1) {
+                        ctx.fillStyle = '#ffb897';
+                        ctx.beginPath();
+                        ctx.arc(px + TILE_SIZE/2, py + TILE_SIZE/2, 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else if (tile === 3) {
+                        ctx.fillStyle = '#ffb897';
+                        ctx.beginPath();
+                        ctx.arc(px + TILE_SIZE/2, py + TILE_SIZE/2, 5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+            
+            // Draw pacman
+            let px = pacman.x * TILE_SIZE + TILE_SIZE/2;
+            let py = pacman.y * TILE_SIZE + TILE_SIZE/2;
+            ctx.fillStyle = '#ffff00';
+            ctx.beginPath();
+            let angle = Math.atan2(pacman.dir.y, pacman.dir.x);
+            let mouthAngle = 0.2 + Math.abs(pacman.mouth) * 0.3;
+            ctx.arc(px, py, TILE_SIZE/2 - 2, angle + mouthAngle, angle + Math.PI * 2 - mouthAngle);
+            ctx.lineTo(px, py);
+            ctx.fill();
+            
+            // Draw ghosts
+            ghosts.forEach(ghost => {
+                let gx = ghost.x * TILE_SIZE + TILE_SIZE/2;
+                let gy = ghost.y * TILE_SIZE + TILE_SIZE/2;
+                ctx.fillStyle = ghost.color;
+                ctx.beginPath();
+                ctx.arc(gx, gy - 3, TILE_SIZE/2 - 2, Math.PI, 0);
+                ctx.lineTo(gx + TILE_SIZE/2 - 2, gy + TILE_SIZE/2 - 2);
+                for (let i = 0; i < 4; i++) {
+                    ctx.lineTo(gx + TILE_SIZE/2 - 2 - (i + 0.5) * (TILE_SIZE - 4) / 4, gy + TILE_SIZE/2 - 5 + (i % 2) * 3);
+                }
+                ctx.lineTo(gx - TILE_SIZE/2 + 2, gy + TILE_SIZE/2 - 2);
+                ctx.fill();
+                
+                // Eyes
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(gx - 4, gy - 5, 3, 0, Math.PI * 2);
+                ctx.arc(gx + 4, gy - 5, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(gx - 4 + ghost.dir.x * 1.5, gy - 5 + ghost.dir.y * 1.5, 1.5, 0, Math.PI * 2);
+                ctx.arc(gx + 4 + ghost.dir.x * 1.5, gy - 5 + ghost.dir.y * 1.5, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+        
+        function gameOver() {
+            gameRunning = false;
+            ctx.fillStyle = '#fff';
+            ctx.font = '30px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2);
+            ctx.font = '14px monospace';
+            ctx.fillText('Press F5 to restart', canvas.width/2, canvas.height/2 + 30);
+        }
+        
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+        
+        loop();
+    </script>
+</body>
+</html>
